@@ -1,0 +1,35 @@
+# Terraform
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+tfplan
+
+# Variable files with secrets
+terraform.tfvars
+*.auto.tfvars
+!terraform.tfvars.example
+
+# Lambda package artifacts
+lambda/rotation/package/
+*.zip
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+venv/
+.venv/
+
+# AWS credentials
+.aws/
+*.pem
+*.key
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

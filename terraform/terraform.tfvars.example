@@ -1,0 +1,35 @@
+# Copy to terraform.tfvars and fill in your values
+# NEVER commit terraform.tfvars to Git
+
+aws_region     = "us-east-1"
+replica_region = "eu-west-1"
+environment    = "dev"
+project_name   = "secrets-mgr"
+
+secret_name                     = "rds/prod/db-credentials"
+rotation_days                   = 30
+enable_cross_region_replication = true
+recovery_window_days            = 7
+
+create_kms_key        = true
+kms_key_deletion_days = 30
+
+db_name              = "appdb"
+db_username          = "dbadmin"
+db_instance_class    = "db.t3.micro"
+db_engine_version    = "15"
+db_allocated_storage = 20
+
+vpc_cidr             = "10.0.0.0/16"
+private_subnet_cidrs = ["10.0.1.0/24", "10.0.2.0/24"]
+public_subnet_cidrs  = ["10.0.10.0/24", "10.0.11.0/24"]
+availability_zones   = ["us-east-1a", "us-east-1b"]
+
+cloudwatch_retention_days = 90
+alarm_email               = "your-email@example.com"
+enable_rotation_alarms    = true
+
+additional_tags = {
+  CostCentre = "engineering"
+  Team       = "cloud-security"
+}

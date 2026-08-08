@@ -1,0 +1,9 @@
+{
+  "log": { "level": "info" },
+  "cache": {
+    "max_cache_size": 1000,
+    "ttl_seconds": 300,
+    "refresh_before_expiry_seconds": 30
+  },
+  "http_config": { "listen_port": 2773 }
+}
