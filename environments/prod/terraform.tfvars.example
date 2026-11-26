@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (git-ignored). Identity only: shared settings live in environments/common.tfvars.
+
+environment  = "prod"
+project_name = "secrets-mgr"
+owner        = "Platform Engineering"
+cost_center  = "LAB001"
+
+# Landing Zone state location: the Landing Zone output "terraform_state" prints these three values.
+landing_zone_state_bucket = "<landing-zone-state-bucket>"
+landing_zone_state_key    = "landing-zone/prod/terraform.tfstate"
+landing_zone_state_region = "<landing-zone-state-bucket-region>"
+
+# Optional
+# alarm_email                  = "<address>"
+# db_client_security_group_ids = ["<application-security-group-id>"]
+# secret_kms_key_arn           = "<customer-managed-key-arn>"   # prod only, where governance requires it

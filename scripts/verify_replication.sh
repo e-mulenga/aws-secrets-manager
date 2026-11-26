@@ -7,9 +7,9 @@ info()    { echo -e "${BLUE}[INFO]${NC}  $*"; }
 success() { echo -e "${GREEN}[OK]${NC}    $*"; }
 fail()    { echo -e "${RED}[FAIL]${NC}  $*"; }
 
-SECRET_ID="rds/prod/db-credentials"
-PRIMARY="us-east-1"
-REPLICA="eu-west-1"
+SECRET_ID="${SECRET_ID:-rds/prod/db-credentials}"
+PRIMARY="${PRIMARY_REGION:-af-south-1}"
+REPLICA="${REPLICA_REGION:-eu-west-1}"
 
 echo ""
 echo "══════════════════════════════════════════"

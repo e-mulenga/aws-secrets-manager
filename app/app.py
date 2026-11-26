@@ -20,7 +20,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 SECRET_NAME    = os.environ.get("SECRET_NAME", "rds/prod/db-credentials")
-AWS_REGION     = os.environ.get("AWS_REGION",  "us-east-1")
+AWS_REGION     = os.environ.get("AWS_REGION", os.environ.get("AWS_DEFAULT_REGION", "af-south-1"))
 AGENT_PORT     = os.environ.get("AGENT_PORT",  "2773")
 AGENT_BASE_URL = f"http://localhost:{AGENT_PORT}"
 
@@ -31,7 +31,7 @@ def get_secret_via_agent(secret_name: str) -> dict:
     headers = {"X-Aws-Parameters-Format": "json"}
     try:
         req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=5) as resp:  # nosec B310 - fixed http://localhost agent URL
             data = json.loads(resp.read())
             logger.info(f"✅ Secret retrieved via Agent (cache): {secret_name}")
             return json.loads(data["SecretString"])

@@ -7,12 +7,10 @@
 tfplan
 
 # Variable files with secrets
-terraform.tfvars
 *.auto.tfvars
 !terraform.tfvars.example
 
 # Lambda package artifacts
-lambda/rotation/package/
 *.zip
 
 # Python artifacts
@@ -33,3 +31,8 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Built rotation package and local environment files
+.build/
+environments/*/backend.hcl
+environments/*/terraform.tfvars

@@ -2,6 +2,7 @@
 
 [![AWS](https://img.shields.io/badge/AWS-FF9900?style=for-the-badge&logo=amazonaws&logoColor=white)](https://aws.amazon.com)
 [![Terraform](https://img.shields.io/badge/Terraform-7B42BC?style=for-the-badge&logo=terraform&logoColor=white)](https://terraform.io)
+[![CI](https://github.com/e-mulenga/aws-secrets-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/e-mulenga/aws-secrets-manager/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 
 > A production-ready AWS Secrets Manager implementation — eliminating hardcoded credentials, enabling automated rotation, implementing secret caching for performance, and configuring cross-region replication for disaster recovery.
@@ -22,33 +23,21 @@
 
 ## 🏗️ Architecture
 
-```
-┌────────────────────────────────────────────────────┐
-│                PRIMARY REGION                      │
-│  ┌───────────┐       ┌─────────────────────────┐   │
-│  │  Web App  │ ───▶ │   AWS Secrets Manager    │  | 
-│  │ + Agent   │       │  rds/prod/db-credentials │  │
-│  │ (Cache)   │       └────────────┬─────────────┘  │
-│  └─────┬─────┘                 │ Automated Rotation│
-│        │                       ▼                   │
-│        │                ┌──────────────┐           │
-│        │                │  AWS Lambda  │           │
-│        │                │  (Rotator)   │           │
-│        │                └──────┬───────┘           │
-│        ▼                       ▼                   │
-│  ┌──────────────────────────────────────────┐      │
-│  │        Amazon RDS (PostgreSQL)           │      │
-│  │      Private Subnet — Encrypted          │      │
-│  └──────────────────────────────────────────┘      │
-│  📊 CloudTrail + CloudWatch + SNS Alerts           │
-└──────────────────────┬─────────────────────────────┘
-                       │ Cross-Region Replication
-                       ▼
-┌────────────────────────────────────────────────────┐
-│                REPLICA REGION                      │
-│   AWS Secrets Manager (read-only, auto-synced)     │
-└────────────────────────────────────────────────────┘
-```
+![Executive view](architecture/diagrams/executive-architecture.png)
+
+![Landing Zone integration](architecture/diagrams/landing-zone-integration.png)
+
+![Rotation](architecture/diagrams/rotation-flow.png)
+
+![Private access without NAT](architecture/diagrams/network-private-access.png)
+
+Four more diagrams are in `architecture/diagrams/`: replication and recovery, IAM trust, monitoring and alerting, and the threat model.
+
+**Landing Zone:** the VPC, private subnets, database subnet group, key strategy and platform alerts topic are consumed through remote state and never recreated ([docs/landing-zone-integration.md](docs/landing-zone-integration.md)).
+
+**Regions:** every service used here is offered in af-south-1, so the stack runs in Cape Town and replicates the secret to eu-west-1. Sources and check date: [docs/regional-availability.md](docs/regional-availability.md).
+
+**FinOps and encryption:** Dev/Test use AWS-managed keys. Prod uses a CMK where governance requires it, following the Landing Zone `key_strategy`. Details: [docs/finops-and-kms.md](docs/finops-and-kms.md).
 
 ---
 
@@ -56,35 +45,19 @@
 
 ```
 aws-secrets-manager/
-├── README.md
-├── .gitignore
-├── terraform/
-│   ├── main.tf
-│   ├── variables.tf
-│   ├── outputs.tf
-│   ├── versions.tf
-│   ├── terraform.tfvars.example
-│   └── modules/
-│       ├── secrets_manager/
-│       ├── rds/
-│       ├── lambda/
-│       └── iam/
-├── lambda/
-│   ├── rotation/
-│   │   ├── lambda_function.py
-│   │   └── requirements.txt
-│   └── agent/
-│       └── agent_config.json
-├── app/
-│   └── app.py
-├── scripts/
-│   ├── deploy.sh
-│   ├── test_rotation.sh
-│   └── verify_replication.sh
-└── docs/
-    ├── architecture.md
-    ├── rotation-guide.md
-    └── troubleshooting.md
+├── provider.tf                  # terraform{} block + provider (no versions.tf)
+├── landing_zone.tf              # Landing Zone remote state, contract precondition
+├── main.tf  variables.tf  outputs.tf
+├── modules/{secrets_manager,rds,lambda,iam}/
+├── lambda/rotation/             # lambda_function.py, requirements.txt
+├── lambda/agent/agent_config.json
+├── app/app.py                   # sample application
+├── environments/                # common.tfvars + {dev,test,prod}/ examples
+├── scripts/                     # tf.sh, build-lambda.sh, test_rotation.sh, verify_replication.sh, generate-diagrams.py
+├── tests/                       # handler and posture tests
+├── architecture/diagrams/       # 8 diagrams
+├── docs/                        # ADRs, threat model, RTO/RPO, FinOps, business case, migration
+└── .github/workflows/           # ci.yml, security.yml
 ```
 
 ---
@@ -97,38 +70,24 @@ aws-secrets-manager/
 
 **3. Automated Lambda Rotation** — Four-step lifecycle: `createSecret` → `setSecret` → `testSecret` → `finishSecret`, with zero downtime.
 
-**4. Cross-Region Replication** — Primary region is source of truth; replica region provides DR and low-latency reads.
+**4. Cross-Region Replication** — af-south-1 is the source of truth; the eu-west-1 replica provides DR and low-latency reads.
 
 ---
 
 ## 🚀 Deployment Guide
 
+Deploy the Landing Zone first. Upgrading from the previous version: read [docs/MIGRATION.md](docs/MIGRATION.md).
+
 ```bash
-git clone https://github.com/e-mulenga/aws-secrets-manager.git
-cd aws-secrets-manager/terraform
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your values
+cp environments/dev/backend.hcl.example environments/dev/backend.hcl            # Landing Zone state bucket
+cp environments/dev/terraform.tfvars.example environments/dev/terraform.tfvars    # identity and Landing Zone state location
 
-# Package the Lambda function
-cd ../lambda/rotation
-pip install -r requirements.txt -t ./package
-cd package && zip -r ../rotation_function.zip . && cd ..
-zip -g rotation_function.zip lambda_function.py
-mv rotation_function.zip ../../terraform/
-
-# Deploy
-cd ../../terraform
-terraform init
-terraform plan
-terraform apply
+scripts/tf.sh dev init
+scripts/tf.sh dev plan      # builds the rotation package (psycopg2) first when .build/rotation is missing
+scripts/tf.sh dev apply
 ```
 
-Or use the one-click script:
-```bash
-cd scripts
-chmod +x *.sh
-./deploy.sh
-```
+Requirements: Terraform >= 1.10, python3 with pip (package build), AWS CLI. Shared settings live in `environments/common.tfvars`.
 
 ---
 
@@ -137,43 +96,35 @@ chmod +x *.sh
 | Control | Implementation | Compliance |
 |---|---|---|
 | Zero hardcoded credentials | All secrets in Secrets Manager | PCI-DSS 8.2 |
-| Encryption at rest | AWS KMS CMK | PCI-DSS 3.4 |
+| Encryption at rest | AWS-managed keys; CMK where governance requires | PCI-DSS 3.4 |
 | Encryption in transit | TLS 1.2+ enforced | PCI-DSS 4.1 |
 | Automated rotation | Lambda — 30-day schedule | PCI-DSS 8.6 |
-| Least privilege access | IAM resource-based policies | CIS AWS 1.x |
+| Least privilege access | IAM scoped to one secret; security-group-to-security-group database access | CIS AWS 1.x |
 | Audit logging | CloudTrail + CloudWatch | PCI-DSS 10.x |
 | Cross-region DR | Replication to secondary region | Business continuity |
 | Secret versioning | AWSCURRENT / AWSPENDING / AWSPREVIOUS | Rollback capability |
-| VPC endpoint | Private connectivity — no internet | Network security |
+| VPC endpoint | Private connectivity (no NAT gateway in the Landing Zone) | Network security |
+| Alerting | EventBridge `RotationFailed` rule and Lambda error alarm | Monitoring |
 
 ---
 
 ## 🔄 Testing Rotation
 
 ```bash
-cd scripts
-./test_rotation.sh
+bash scripts/test_rotation.sh
 ```
 
 ## 🌍 Verifying Replication
 
 ```bash
-cd scripts
-./verify_replication.sh
+bash scripts/verify_replication.sh
 ```
 
 ---
 
-## 💰 Cost Estimate
+## 💰 Cost
 
-| Resource | Monthly Cost |
-|---|---|
-| AWS Secrets Manager (per secret) | $0.40 |
-| API calls (10,000/month) | $0.05 |
-| Lambda rotation (monthly) | ~$0.00 (free tier) |
-| CloudWatch Logs | ~$0.50 |
-| KMS CMK | $1.00 |
-| **Total** | **~$2.00/month** |
+Pay-per-use: per secret per month (the replica counts as a second secret), per API call, the database instance, and the Secrets Manager interface endpoint (skipped when the Landing Zone provides one). No NAT gateway, no always-on compute besides the database. Drivers, guards and the encryption statement: [docs/finops-and-kms.md](docs/finops-and-kms.md). Check current prices on the AWS pricing pages.
 
 ---
 
@@ -187,17 +138,24 @@ cd scripts
 
 ---
 
+## 📖 Documentation
+
+[Business case](docs/BUSINESS-CASE.md) · [Issues resolved](docs/ISSUES-RESOLVED.md) · [Migration](docs/MIGRATION.md) · [Decisions](docs/DECISIONS.md) · [Regional availability](docs/regional-availability.md) · [Landing Zone integration](docs/landing-zone-integration.md) · [FinOps and encryption](docs/finops-and-kms.md) · [Roles](docs/rbac.md) · [Threat model](docs/threat-model.md) · [DR and RTO/RPO](docs/dr-and-resilience.md) · [Testing](docs/testing-strategy.md) · [Roadmap](docs/roadmap.md) · [Architecture](docs/architecture.md) · [Rotation guide](docs/rotation-guide.md) · [Troubleshooting](docs/troubleshooting.md)
+
+---
+
 ## 🧹 Teardown
 
 ```bash
-cd terraform
-terraform destroy
+scripts/tf.sh dev destroy
 ```
 
 ---
 
-## 👤 Author
+## Author
 
 **Emmanuel Mulenga** — Multi-Cloud Engineer
 - 🌐 [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=flat&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/emmanuel-mulenga)
 - 💻 [![GitHub Profile](https://img.shields.io/badge/GitHub-e--mulenga-181717?style=flat&logo=github)](https://github.com/e-mulenga)
+
+---
